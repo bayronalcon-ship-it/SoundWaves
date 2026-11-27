@@ -1,0 +1,439 @@
+﻿@page "/catalogo"
+@page "/catalogo/{Seccion}"
+@rendermode InteractiveServer
+@using Microsoft.AspNetCore.Components.Authorization
+@inject NavigationManager NavManager
+
+<PageTitle>@TituloSeccion - SoundWave</PageTitle>
+
+<div class="catalog-container">
+    <!-- ================= ENCABEZADO PERSONALIZADO POR SECCIÓN ================= -->
+    <div class="catalog-header">
+        <div>
+            <span class="subtitle">— @SubtituloSeccion</span>
+            <h1>@TituloSeccion</h1>
+            <p>@DescripcionSeccion</p>
+        </div>
+        <a href="/carrito" class="btn-go-cart">
+            🛒 Ver Carrito (@TiendaService.TotalUnidadesCarrito ítems - Bs. @TiendaService.TotalCarrito.ToString("N2"))
+        </a>
+    </div>
+
+    <!-- PESTAÑAS RÁPIDAS DE DEPARTAMENTO -->
+    <div class="section-pills">
+        <a href="/catalogo" class="pill @(string.IsNullOrEmpty(categoriaSeleccionada) ? "active" : "")">🌐 Todo el Catálogo</a>
+        <a href="/catalogo/Guitarras" class="pill @(categoriaSeleccionada == "Guitarras" ? "active" : "")">🎸 Guitarras e Instrumentos</a>
+        <a href="/catalogo/Amplificadores" class="pill @(categoriaSeleccionada == "Amplificadores" ? "active" : "")">🔊 Amplificadores</a>
+        <a href="/catalogo/Pedales" class="pill @(categoriaSeleccionada == "Pedales & Efectos" ? "active" : "")">🎛️ Pedales & Efectos</a>
+        <a href="/catalogo/Audio" class="pill @(categoriaSeleccionada == "Estudio & Audio" ? "active" : "")">🎙️ Estudio & Audio</a>
+    </div>
+
+    @if (!string.IsNullOrEmpty(mensajeNotificacion))
+    {
+        <div class="toast-alert @(esErrorNotificacion ? "toast-error" : "toast-success")">
+            <span>@mensajeNotificacion</span>
+            <div style="display:flex; gap:10px;">
+                @if (!esErrorNotificacion)
+                {
+                    <a href="/carrito" class="btn-toast-cart">Ir al Carrito ↗</a>
+                }
+                <button @onclick="() => mensajeNotificacion = null" class="btn-toast-close">×</button>
+            </div>
+        </div>
+    }
+
+    <div class="catalog-layout">
+        <!-- ================= PANEL DE FILTROS DINÁMICOS ================= -->
+        <aside class="filters-sidebar">
+            <div class="sidebar-header">
+                <h3>⚡ Filtros Dinámicos</h3>
+                <button class="btn-reset" @onclick="LimpiarFiltros">Ver Todo</button>
+            </div>
+
+            <div class="filter-group">
+                <label>Búsqueda en Tiempo Real (Nombre / SKU):</label>
+                <input type="text"
+                       @bind="textoBusqueda"
+                       @bind:event="oninput"
+                       @bind:after="SimularPeticionAsync"
+                       placeholder="Ej. Stratocaster, SM58, Marshall..."
+                       class="filter-input" />
+            </div>
+
+            <div class="filter-group">
+                <label>Categoría de Equipo:</label>
+                <select @bind="categoriaSeleccionada" @bind:after="SimularPeticionAsync" class="filter-select">
+                    <option value="">Todas las categorías</option>
+                    @foreach (var cat in TiendaService.Categorias.Where(c => c.Activo))
+                    {
+                        <option value="@cat.Nombre">@cat.Nombre</option>
+                    }
+                </select>
+            </div>
+
+            <div class="filter-group">
+                <label>Marca Fabricante:</label>
+                <select @bind="marcaSeleccionada" @bind:after="SimularPeticionAsync" class="filter-select">
+                    <option value="">Todas las marcas</option>
+                    @foreach (var m in TiendaService.Marcas)
+                    {
+                        <option value="@m.Nombre">@m.Nombre</option>
+                    }
+                </select>
+            </div>
+
+            <div class="filter-group">
+                <label>Precio Máximo: <strong style="color:#FFA500;">Bs. @precioMaximo.ToString("N0")</strong></label>
+                <input type="range" min="500" max="25000" step="250"
+                       @bind="precioMaximo"
+                       @bind:event="oninput"
+                       @bind:after="SimularPeticionAsync"
+                       class="filter-range" />
+                <div style="display:flex; justify-content:space-between; font-size:10px; color:#666;">
+                    <span>Bs. 500</span>
+                    <span>Bs. 25,000</span>
+                </div>
+            </div>
+
+            <div class="filter-group checkbox-group">
+                <label>
+                    <input type="checkbox" @bind="soloConStock" @bind:after="SimularPeticionAsync" />
+                    Mostrar solo con Stock disponible
+                </label>
+            </div>
+        </aside>
+
+        <!-- ================= GRILLA DE PRODUCTOS ================= -->
+        <main class="products-area">
+            <div class="results-bar">
+                <span>
+                    Mostrando <strong>@ProductosFiltrados.Count()</strong> equipos en <strong>@(string.IsNullOrEmpty(categoriaSeleccionada) ? "Todas las Categorías" : categoriaSeleccionada)</strong>
+                </span>
+                <span class="async-status">
+                    @(cargandoAsync ? "⏳ Ejecutando consulta asíncrona..." : "⚡ Sincronizado en tiempo real con Inventario (< 0.05s)")
+                </span>
+            </div>
+
+            @if (!ProductosFiltrados.Any())
+            {
+                <div class="empty-results">
+                    <h3>No se encontraron instrumentos con esos criterios en esta sección.</h3>
+                    <p>Intenta ampliar el rango de precio o restablecer los filtros activos.</p>
+                    <button class="btn-primary-orange" @onclick="LimpiarFiltros">Ver Todos los Productos</button>
+                </div>
+            }
+            else
+            {
+                <div class="product-grid">
+                    @foreach (var p in ProductosFiltrados)
+                    {
+                        <div class="product-card">
+                            <div class="card-image" style="background-image: url('@p.ImagenUrl');" @onclick="() => AbrirFichaTecnica(p)">
+                                @if (p.Stock > 0)
+                                {
+                                    <span class="badge-stock stock-ok">STOCK: @p.Stock UDS.</span>
+                                }
+                                else
+                                {
+                                    <span class="badge-stock stock-out">AGOTADO</span>
+                                }
+                                <span class="badge-sku">@p.SKU</span>
+                            </div>
+                            <div class="card-info">
+                                <div style="display:flex; justify-content:space-between; align-items:center;">
+                                    <span class="brand">@p.Marca</span>
+                                    <span class="category-tag">@p.Categoria</span>
+                                </div>
+                                <h3 @onclick="() => AbrirFichaTecnica(p)">@p.Nombre</h3>
+                                <p class="price">Bs. @p.Precio.ToString("N2")</p>
+
+                                <div class="card-actions">
+                                    <button class="btn-detail" @onclick="() => AbrirFichaTecnica(p)">
+                                        📄 Ficha Técnica
+                                    </button>
+                                    <AuthorizeView>
+                                        <Authorized>
+                                            <button class="btn-quick-add" disabled="@(p.Stock <= 0)" @onclick="() => AgregarRapido(p)">
+                                                @(p.Stock > 0 ? "+ Carrito 🛒" : "Sin Stock")
+                                            </button>
+                                        </Authorized>
+                                        <NotAuthorized>
+                                            <a href="Account/Login" class="btn-quick-add" style="text-decoration:none; display:inline-block; text-align:center; line-height:2.2;">
+                                                Inicia sesión
+                                            </a>
+                                        </NotAuthorized>
+                                    </AuthorizeView>
+                                </div>
+                            </div>
+                        </div>
+                    }
+                </div>
+            }
+        </main>
+    </div>
+</div>
+
+<!-- ================= MODAL DE FICHA TÉCNICA COMPLETA ================= -->
+@if (productoSeleccionado != null)
+{
+    <div class="modal-overlay" @onclick="CerrarModal">
+        <div class="modal-content" @onclick:stopPropagation="true">
+            <button class="close-modal" @onclick="CerrarModal">×</button>
+            <div class="modal-grid">
+                <div class="modal-img-col">
+                    <img src="@productoSeleccionado.ImagenUrl" alt="@productoSeleccionado.Nombre" class="modal-img" />
+                    <div class="origin-box">
+                        <span>🌍 País de Origen: <strong>@productoSeleccionado.PaisOrigen</strong></span>
+                    </div>
+                </div>
+                <div class="modal-details">
+                    <span class="badge-sku-modal">CÓDIGO SKU: @productoSeleccionado.SKU</span>
+                    <span class="brand" style="display:block; margin-top:5px;">@productoSeleccionado.Marca — @productoSeleccionado.Categoria</span>
+                    <h2>@productoSeleccionado.Nombre</h2>
+                    <p class="modal-price">Bs. @productoSeleccionado.Precio.ToString("N2") <small style="font-size:12px; color:#888; font-weight:normal;">(Incluye IVA 13%)</small></p>
+
+                    <p class="modal-desc">@productoSeleccionado.Descripcion</p>
+
+                    <div class="specs-box">
+                        <h4>🔧 Especificaciones Técnicas Oficiales:</h4>
+                        <p style="margin:5px 0; font-size:13px; color:#ccc;">@productoSeleccionado.Especificaciones</p>
+                        <ul class="specs-list">
+                            <li><strong>Disponibilidad en Almacén:</strong> @(productoSeleccionado.Stock > 0 ? $"{productoSeleccionado.Stock} unidades listas para despacho" : "Agotado temporalmente")</li>
+                            <li><strong>Garantía SoundWave:</strong> 12 meses contra defectos de fábrica</li>
+                        </ul>
+                    </div>
+
+                    <AuthorizeView>
+                        <Authorized>
+                            @if (productoSeleccionado.Stock > 0)
+                            {
+                                <div class="modal-buy-row">
+                                    <div class="qty-selector">
+                                        <label>Cantidad:</label>
+                                        <input type="number" min="1" max="@productoSeleccionado.Stock" @bind="cantidadFicha" />
+                                    </div>
+                                    <button class="btn-add-cart-modal" @onclick="AgregarDesdeFicha">
+                                        🛒 Añadir al Carrito (Bs. @((productoSeleccionado.Precio * cantidadFicha).ToString("N2")))
+                                    </button>
+                                </div>
+                            }
+                            else
+                            {
+                                <button class="btn-add-cart-modal" disabled style="background:#444; color:#888; cursor:not-allowed;">
+                                    PRODUCTO SIN STOCK DISPONIBLE
+                                </button>
+                            }
+                        </Authorized>
+                        <NotAuthorized>
+                            <a href="Account/Login" class="btn-add-cart-modal" style="text-decoration:none; display:block; text-align:center; margin-top:15px;">
+                                Inicia sesión para añadir al carrito
+                            </a>
+                        </NotAuthorized>
+                    </AuthorizeView>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<style>
+    .catalog-container { padding: 30px 40px; background-color: #121212; color: white; min-height: 90vh; }
+    .catalog-header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #222; padding-bottom: 18px; }
+    .catalog-header h1 { font-size: 32px; margin: 5px 0; font-weight: 900; }
+    .catalog-header p { color: #888; margin: 0; font-size: 14px; }
+    .subtitle { color: #FFA500; font-size: 11px; letter-spacing: 2px; text-transform: uppercase; font-weight: bold; }
+
+    .section-pills { display: flex; gap: 10px; margin-top: 18px; flex-wrap: wrap; }
+    .pill { background: #1a1a1a; color: #aaa; border: 1px solid #2a2a2a; padding: 8px 16px; border-radius: 20px; text-decoration: none; font-size: 12px; font-weight: bold; transition: 0.2s; }
+    .pill:hover { color: white; border-color: #555; }
+    .pill.active { background: #FFA500; color: black; border-color: #FFA500; }
+
+    .btn-go-cart { background: #FFA500; color: #000; padding: 12px 20px; border-radius: 6px; font-weight: bold; text-decoration: none; font-size: 14px; }
+
+    .toast-alert { margin-top: 18px; padding: 14px 20px; border-radius: 6px; display: flex; justify-content: space-between; align-items: center; font-weight: 600; font-size: 14px; }
+    .toast-success { background: rgba(72, 187, 120, 0.15); border: 1px solid #48bb78; color: #48bb78; }
+    .toast-error { background: rgba(245, 101, 101, 0.15); border: 1px solid #f56565; color: #f56565; }
+    .btn-toast-cart { background: #48bb78; color: #000; padding: 5px 12px; border-radius: 4px; text-decoration: none; font-size: 12px; font-weight: bold; }
+    .btn-toast-close { background: none; border: none; color: white; font-size: 18px; cursor: pointer; }
+
+    .catalog-layout { display: flex; gap: 30px; margin-top: 22px; }
+    .filters-sidebar { width: 280px; background: #1a1a1a; padding: 22px; border-radius: 8px; border: 1px solid #262626; height: fit-content; }
+    .sidebar-header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #333; padding-bottom: 12px; margin-bottom: 18px; }
+    .sidebar-header h3 { font-size: 15px; margin: 0; color: #FFA500; }
+    .btn-reset { background: #2a2a2a; color: #ccc; border: 1px solid #444; padding: 4px 10px; border-radius: 4px; font-size: 11px; cursor: pointer; }
+
+    .filter-group { margin-bottom: 18px; }
+    .filter-group label { display: block; font-size: 12px; color: #bbb; margin-bottom: 6px; }
+    .filter-input, .filter-select { width: 100%; padding: 10px; background: #121212; border: 1px solid #333; color: white; border-radius: 4px; font-size: 13px; box-sizing: border-box; }
+    .filter-range { width: 100%; accent-color: #FFA500; cursor: pointer; }
+    .checkbox-group label { display: flex; align-items: center; gap: 8px; cursor: pointer; color: #fff; font-size: 13px; }
+
+    .products-area { flex: 1; }
+    .results-bar { display: flex; justify-content: space-between; background: #1a1a1a; padding: 12px 18px; border-radius: 6px; margin-bottom: 20px; font-size: 13px; border: 1px solid #262626; }
+    .async-status { color: #48bb78; font-size: 12px; }
+
+    .product-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
+    .product-card { background: #1a1a1a; border-radius: 8px; overflow: hidden; border: 1px solid #262626; transition: 0.2s; display: flex; flex-direction: column; }
+    .product-card:hover { transform: translateY(-4px); border-color: #FFA500; }
+    .card-image { height: 200px; background-size: cover; background-position: center; position: relative; padding: 12px; cursor: pointer; }
+    .badge-stock { padding: 4px 8px; font-size: 10px; font-weight: bold; border-radius: 4px; }
+    .stock-ok { background: rgba(0,0,0,0.85); color: #48bb78; border: 1px solid #48bb78; }
+    .stock-out { background: rgba(0,0,0,0.85); color: #f56565; border: 1px solid #f56565; }
+    .badge-sku { position: absolute; right: 12px; top: 12px; background: rgba(0,0,0,0.8); color: #ccc; padding: 3px 7px; font-size: 10px; border-radius: 4px; }
+
+    .card-info { padding: 16px; display: flex; flex-direction: column; flex: 1; }
+    .brand { color: #FFA500; font-size: 11px; text-transform: uppercase; font-weight: bold; }
+    .category-tag { color: #888; font-size: 11px; }
+    .card-info h3 { margin: 8px 0; font-size: 16px; font-weight: 600; cursor: pointer; }
+    .price { color: #fff; font-weight: bold; font-size: 18px; margin: 6px 0 14px 0; }
+
+    .card-actions { display: flex; gap: 8px; margin-top: auto; }
+    .btn-detail { flex: 1; background: #262626; color: #ddd; border: 1px solid #3a3a3a; padding: 9px; cursor: pointer; font-size: 12px; border-radius: 4px; }
+    .btn-quick-add { flex: 1; background: #FFA500; color: #000; border: none; padding: 9px; cursor: pointer; font-size: 12px; font-weight: bold; border-radius: 4px; }
+    .btn-quick-add:disabled { background: #333; color: #666; cursor: not-allowed; }
+
+    .empty-results { text-align: center; padding: 60px; background: #1a1a1a; border-radius: 8px; border: 1px dashed #333; }
+    .btn-primary-orange { background: #FFA500; color: black; border: none; padding: 10px 20px; border-radius: 4px; font-weight: bold; cursor: pointer; margin-top: 10px; }
+
+    .modal-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.85); display: flex; justify-content: center; align-items: center; z-index: 1000; }
+    .modal-content { background: #1a1a1a; padding: 30px; border-radius: 10px; width: 760px; max-width: 95%; position: relative; border: 1px solid #444; }
+    .close-modal { position: absolute; right: 20px; top: 15px; background: none; border: none; color: white; font-size: 28px; cursor: pointer; }
+    .modal-grid { display: flex; gap: 25px; }
+    .modal-img-col { width: 280px; }
+    .modal-img { width: 100%; height: 260px; object-fit: cover; border-radius: 6px; border: 1px solid #333; }
+    .origin-box { margin-top: 10px; background: #121212; padding: 8px 12px; border-radius: 4px; font-size: 12px; color: #aaa; text-align: center; }
+    .modal-details { flex: 1; }
+    .badge-sku-modal { background: #262626; color: #FFA500; padding: 4px 8px; font-size: 11px; border-radius: 4px; font-weight: bold; }
+    .modal-details h2 { margin: 6px 0; font-size: 24px; }
+    .modal-price { color: #FFA500; font-size: 24px; font-weight: bold; margin: 8px 0; }
+    .modal-desc { color: #bbb; font-size: 13px; line-height: 1.5; }
+    .specs-box { background: #121212; padding: 12px 15px; border-radius: 6px; border-left: 3px solid #FFA500; margin: 15px 0; }
+    .specs-box h4 { margin: 0 0 5px 0; font-size: 13px; color: #FFA500; }
+    .specs-list { list-style: none; padding: 0; margin: 8px 0 0 0; font-size: 12px; color: #aaa; }
+    .modal-buy-row { display: flex; gap: 15px; align-items: flex-end; margin-top: 15px; }
+    .qty-selector input { width: 70px; padding: 10px; background: #121212; border: 1px solid #444; color: white; border-radius: 4px; text-align: center; }
+    .btn-add-cart-modal { flex: 1; background: #FFA500; color: black; border: none; padding: 12px; font-weight: bold; cursor: pointer; border-radius: 4px; }
+</style>
+
+@code {
+    [Parameter] public string? Seccion { get; set; }
+    [SupplyParameterFromQuery(Name = "q")] public string? QueryBusqueda { get; set; }
+    [SupplyParameterFromQuery(Name = "marca")] public string? QueryMarca { get; set; }
+
+    private string textoBusqueda = "";
+    private string categoriaSeleccionada = "";
+    private string marcaSeleccionada = "";
+    private decimal precioMaximo = 25000m;
+    private bool soloConStock = false;
+    private bool cargandoAsync = false;
+
+    private TiendaService.ProductoItem? productoSeleccionado = null;
+    private int cantidadFicha = 1;
+    private string? mensajeNotificacion = null;
+    private bool esErrorNotificacion = false;
+
+    protected override void OnParametersSet()
+    {
+        if (!string.IsNullOrWhiteSpace(Seccion))
+        {
+            categoriaSeleccionada = Seccion.ToLower() switch
+            {
+                "guitarras" or "instrumentos" => "Guitarras",
+                "amplificadores" => "Amplificadores",
+                "pedales" => "Pedales & Efectos",
+                "audio" => "Estudio & Audio",
+                _ => Seccion
+            };
+        }
+        else if (string.IsNullOrWhiteSpace(QueryBusqueda) && string.IsNullOrWhiteSpace(QueryMarca))
+        {
+            categoriaSeleccionada = "";
+        }
+
+        if (!string.IsNullOrWhiteSpace(QueryBusqueda))
+            textoBusqueda = QueryBusqueda;
+
+        if (!string.IsNullOrWhiteSpace(QueryMarca))
+            marcaSeleccionada = QueryMarca;
+    }
+
+    private string TituloSeccion => categoriaSeleccionada switch
+    {
+        "Guitarras" => "DEPARTAMENTO DE GUITARRAS E INSTRUMENTOS.",
+        "Amplificadores" => "AMPLIFICADORES Y GABINETES DE POTENCIA.",
+        "Pedales & Efectos" => "PEDALES DE EFECTO Y PROCESADORES.",
+        "Estudio & Audio" => "EQUIPAMIENTO DE ESTUDIO Y AUDIO PRO.",
+        _ => "CATÁLOGO GENERAL DE INSTRUMENTOS Y AUDIO."
+    };
+
+    private string SubtituloSeccion => categoriaSeleccionada switch
+    {
+        "Guitarras" => "SECCIÓN ESPECIALIZADA: CUERDAS ELÉCTRICAS Y ACÚSTICAS",
+        "Amplificadores" => "SECCIÓN ESPECIALIZADA: SONIDO VALVULAR Y DE ESCENARIO",
+        "Pedales & Efectos" => "SECCIÓN ESPECIALIZADA: MODELADO TONAL Y MULTIEFECTOS",
+        "Estudio & Audio" => "SECCIÓN ESPECIALIZADA: GRABACIÓN, INTERFACES Y MICROFONÍA",
+        _ => "SPRINT 2: EXPLORACIÓN Y FILTRADO ASÍNCRONO MULTINIVEL"
+    };
+
+    private string DescripcionSeccion => categoriaSeleccionada switch
+    {
+        "Guitarras" => "Explora nuestra selección oficial Fender, Gibson y Yamaha con calibración garantizada.",
+        "Amplificadores" => "Desde combos valvulares británicos Marshall hasta cabezales de modelado digital.",
+        "Pedales & Efectos" => "Diseña tu cadena de señal con pedaleras BOSS y procesadores de estudio.",
+        "Estudio & Audio" => "Captura audio de alta fidelidad con micrófonos Shure e interfaces de 24 bits.",
+        _ => "Búsqueda reactiva en tiempo real, filtros combinados y fichas técnicas detalladas."
+    };
+
+    private IEnumerable<TiendaService.ProductoItem> ProductosFiltrados => TiendaService.Inventario
+        .Where(p => p.Activo)
+        .Where(p => string.IsNullOrWhiteSpace(textoBusqueda) ||
+                    p.Nombre.Contains(textoBusqueda, StringComparison.OrdinalIgnoreCase) ||
+                    p.Marca.Contains(textoBusqueda, StringComparison.OrdinalIgnoreCase) ||
+                    p.SKU.Contains(textoBusqueda, StringComparison.OrdinalIgnoreCase))
+        .Where(p => string.IsNullOrWhiteSpace(categoriaSeleccionada) || p.Categoria == categoriaSeleccionada)
+        .Where(p => string.IsNullOrWhiteSpace(marcaSeleccionada) || p.Marca == marcaSeleccionada)
+        .Where(p => p.Precio <= precioMaximo)
+        .Where(p => !soloConStock || p.Stock > 0);
+
+    private async Task SimularPeticionAsync()
+    {
+        cargandoAsync = true;
+        await Task.Delay(60);
+        cargandoAsync = false;
+    }
+
+    private void LimpiarFiltros()
+    {
+        textoBusqueda = "";
+        categoriaSeleccionada = "";
+        marcaSeleccionada = "";
+        precioMaximo = 25000m;
+        soloConStock = false;
+        NavManager.NavigateTo("/catalogo");
+    }
+
+    private void AbrirFichaTecnica(TiendaService.ProductoItem prod)
+    {
+        productoSeleccionado = prod;
+        cantidadFicha = 1;
+    }
+
+    private void CerrarModal() => productoSeleccionado = null;
+
+    private void AgregarRapido(TiendaService.ProductoItem prod)
+    {
+        esErrorNotificacion = !TiendaService.AgregarAlCarrito(prod, 1, out string msg);
+        mensajeNotificacion = msg;
+    }
+
+    private void AgregarDesdeFicha()
+    {
+        if (productoSeleccionado == null) return;
+        if (cantidadFicha < 1) cantidadFicha = 1;
+
+        esErrorNotificacion = !TiendaService.AgregarAlCarrito(productoSeleccionado, cantidadFicha, out string msg);
+        mensajeNotificacion = msg;
+        if (!esErrorNotificacion)
+            productoSeleccionado = null;
+    }
+}

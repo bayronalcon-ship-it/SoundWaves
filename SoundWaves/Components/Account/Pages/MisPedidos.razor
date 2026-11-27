@@ -1,0 +1,76 @@
+﻿@page "/mis-pedidos"
+@rendermode InteractiveServer
+@using Microsoft.AspNetCore.Authorization
+@attribute [Authorize]
+
+<PageTitle>Mis Pedidos y Seguimiento - SoundWave</PageTitle>
+
+<div class="orders-wrapper">
+    <div class="orders-header">
+        <span class="subtitle">— HU-04: PERFIL DE CLIENTE Y SEGUIMIENTO LOGÍSTICO EN TIEMPO REAL</span>
+        <h1>HISTORIAL Y ESTADO DE MIS PEDIDOS.</h1>
+        <p style="color:#888; margin:0;">Cualquier cambio de estado realizado por el Administrador (Pendiente ➔ Enviado ➔ Entregado) se refleja aquí instantáneamente.</p>
+    </div>
+
+    @foreach (var ord in TiendaService.Pedidos)
+    {
+        <div class="order-card">
+            <div class="order-top">
+                <div>
+                    <span style="color:#FFA500; font-weight:bold; font-size:16px;">Orden #@ord.NumeroOrden</span>
+                    <span style="color:#888; font-size:12px; margin-left:12px;">📅 Fecha: @ord.Fecha.ToString("dd/MM/yyyy HH:mm")</span>
+                </div>
+                <div style="font-size:18px; font-weight:bold; color:#FFA500;">
+                    Total: Bs. @ord.TotalPagado.ToString("N2") <small style="font-size:11px; color:#aaa;">(IVA: Bs. @ord.ImpuestoIVA.ToString("N2"))</small>
+                </div>
+            </div>
+
+            <!-- BARRA DE PROGRESO LOGÍSTICO EN VIVO -->
+            <div class="tracking-bar">
+                <div class="track-step active">
+                    <span class="dot">1</span>
+                    <span>⏳ Pendiente en Almacén</span>
+                </div>
+                <div class="track-line @(ord.EstadoPedido == "Enviado" || ord.EstadoPedido == "Entregado" ? "line-active" : "")"></div>
+                <div class="track-step @(ord.EstadoPedido == "Enviado" || ord.EstadoPedido == "Entregado" ? "active" : "")">
+                    <span class="dot">2</span>
+                    <span>🚚 Enviado a @ord.Ciudad</span>
+                </div>
+                <div class="track-line @(ord.EstadoPedido == "Entregado" ? "line-active" : "")"></div>
+                <div class="track-step @(ord.EstadoPedido == "Entregado" ? "active" : "")">
+                    <span class="dot">3</span>
+                    <span>✓ Entregado en Destino</span>
+                </div>
+            </div>
+
+            <div class="order-items">
+                @foreach (var item in ord.Detalles)
+                {
+                    <div class="order-item-row">
+                        <span><strong>@item.Cantidad x</strong> @item.Producto.Nombre (@item.Producto.Marca — SKU: @item.Producto.SKU)</span>
+                        <span>Bs. @item.Subtotal.ToString("N2")</span>
+                    </div>
+                }
+            </div>
+        </div>
+    }
+</div>
+
+<style>
+    .orders-wrapper { padding: 35px 40px; background: #121212; color: white; min-height: 85vh; }
+    .subtitle { color: #FFA500; font-size: 11px; letter-spacing: 2px; font-weight: bold; }
+    .orders-header h1 { font-size: 32px; margin: 5px 0 8px 0; font-weight: 900; }
+    .order-card { background: #1a1a1a; border: 1px solid #2a2a2a; border-radius: 8px; padding: 22px; margin-top: 20px; }
+    .order-top { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #2a2a2a; padding-bottom: 12px; }
+
+    .tracking-bar { display: flex; align-items: center; justify-content: space-between; margin: 22px 0; background: #121212; padding: 16px 24px; border-radius: 6px; }
+    .track-step { display: flex; align-items: center; gap: 10px; color: #555; font-size: 13px; font-weight: bold; }
+    .track-step.active { color: #48bb78; }
+    .dot { width: 24px; height: 24px; border-radius: 50%; background: #262626; color: #888; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; }
+    .track-step.active .dot { background: #48bb78; color: black; }
+    .track-line { flex: 1; height: 3px; background: #262626; margin: 0 15px; }
+    .track-line.line-active { background: #48bb78; }
+
+    .order-items { font-size: 13px; color: #ccc; }
+    .order-item-row { display: flex; justify-content: space-between; padding: 6px 0; border-top: 1px dashed #262626; }
+</style>
